@@ -22,14 +22,24 @@ canvas{display:block;width:100%;height:100%}
 .bar{position:fixed;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:12px;padding:0 16px max(20px,env(safe-area-inset-bottom));pointer-events:none}
 .hint{margin:0;font-style:italic;font-size:17px;color:var(--soft);text-align:center;transition:opacity .6s}
 .btns{display:flex;gap:10px;pointer-events:auto}
-button{font:500 16px/1 "Cormorant Garamond",Georgia,serif;letter-spacing:.02em;color:var(--ink);background:rgba(20,6,7,.45);border:1px solid rgba(217,180,106,.45);border-radius:999px;min-height:44px;padding:0 20px;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:background .2s,border-color .2s}
-button:hover{background:rgba(217,180,106,.16);border-color:var(--gold)}
-button:active{background:rgba(217,180,106,.26)}
-button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+button{position:relative;isolation:isolate;font:600 18px/1 "Cormorant Garamond",Georgia,serif;letter-spacing:.06em;color:#f6e6c4;border:1px solid transparent;border-radius:999px;min-height:48px;padding:0 30px;cursor:pointer;
+  background:linear-gradient(180deg,#4a171c,#2a0b0e) padding-box,linear-gradient(135deg,#f3d58f,#a87a34 45%,#f0cf86 70%,#8f6328) border-box;
+  box-shadow:0 6px 22px rgba(10,2,3,.55),0 0 0 rgba(217,180,106,0),inset 0 1px 0 rgba(255,232,186,.18);
+  text-shadow:0 1px 0 rgba(0,0,0,.35);transition:transform .18s cubic-bezier(.3,.7,.4,1.4),box-shadow .3s,color .2s}
+button::before,button::after{content:"";position:absolute;inset:-1px;border-radius:inherit;border:1.5px solid rgba(240,207,134,.75);opacity:0;pointer-events:none;z-index:-1}
+button:hover{color:#fff3da;box-shadow:0 8px 26px rgba(10,2,3,.6),0 0 18px rgba(217,180,106,.28),inset 0 1px 0 rgba(255,232,186,.24)}
+button:active{transform:scale(.95)}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+button.pulse{animation:glow .9s ease-out}
+button.pulse::before{animation:ring 1s cubic-bezier(.2,.6,.3,1)}
+button.pulse::after{animation:ring 1s cubic-bezier(.2,.6,.3,1) .22s}
+@keyframes ring{0%{opacity:.85;transform:scale(1)}100%{opacity:0;transform:scale(1.45,1.9)}}
+@keyframes glow{0%{box-shadow:0 6px 22px rgba(10,2,3,.55),0 0 0 rgba(240,207,134,.0),inset 0 1px 0 rgba(255,232,186,.18)}25%{box-shadow:0 6px 22px rgba(10,2,3,.55),0 0 34px rgba(240,207,134,.55),inset 0 1px 0 rgba(255,232,186,.3)}100%{box-shadow:0 6px 22px rgba(10,2,3,.55),0 0 0 rgba(240,207,134,0),inset 0 1px 0 rgba(255,232,186,.18)}}
+@media(prefers-reduced-motion:reduce){button.pulse,button.pulse::before,button.pulse::after{animation:none}}
 #stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 45%,transparent 55%,rgba(8,2,3,.6) 100%)}
 #load{position:fixed;inset:0;display:grid;place-items:center;font-style:italic;font-size:19px;color:var(--soft);transition:opacity .8s;pointer-events:none}
 #load.done{opacity:0}
-@media(max-width:600px){.hint{font-size:16px}button{padding:0 16px}}
+@media(max-width:600px){.hint{font-size:16px}button{padding:0 26px}}
 </style>
 </head>
 <body>
@@ -38,7 +48,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 <div class="bar">
   <p class="hint" id="hint">Tap the card to open it. Drag to turn it around.</p>
   <div class="btns">
-    <button id="toggle" type="button">Open card</button>
+    <button id="toggle" type="button">Open Card</button>
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
@@ -50,7 +60,7 @@ const stage = document.getElementById('stage');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // card size in scene units (1 unit = 100 pt); the closed card is 5 x 7 in
-const W = 3.6, H = 5.04, T = 0.022, FW = W / 2, OPEN_ANGLE = 0.52;
+const W = 3.6, H = 5.04, T = 0.05, FW = W / 2, OPEN_ANGLE = 0.52;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setClearColor(0x140607);
@@ -63,7 +73,7 @@ stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.35).texture;
 
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
 camera.position.set(0, 0.2, 14);
@@ -118,6 +128,7 @@ const dome = new THREE.Mesh(new THREE.SphereGeometry(90, 64, 32), new THREE.Shad
       gl_FragColor = vec4(c + (n - 0.5) / 160.0, 1.0);
     }`
 }));
+dome.renderOrder = -2;
 scene.add(dome);
 
 // floating shadow: a soft blurred card-shaped shadow hanging behind and below the card, always facing you,
@@ -128,8 +139,10 @@ const contact = (() => {
   g.shadowColor = 'rgba(0,0,0,1)'; g.shadowBlur = 58; g.shadowOffsetX = 2000;
   g.fillStyle = '#000'; g.fillRect(70 - 2000, 70, s - 140, s - 140);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
-    map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, opacity: 0.55 }));
-  m.renderOrder = 1;
+    map: new THREE.CanvasTexture(cv), depthWrite: false, depthTest: false, opacity: 0.55,
+    // drawn right after the backdrop and before the card, so a flap can never pass behind it and get darkened
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+  m.renderOrder = -1;
   scene.add(m);
   return m;
 })();
@@ -243,15 +256,27 @@ function foilMap(maskTex) {
 }
 
 // real paper: ambientCG Paper001 (CC0) cold-press scan, 2K normal + roughness, loaded with the faces
-const grain = new THREE.Vector2(0.9, 0.9);
+const grain = new THREE.Vector2(0.32, 0.32);
 
-const edge = new THREE.MeshStandardMaterial({ color: 0xe2d4b8, roughness: 0.95, fog: false });
-const paper = map => new THREE.MeshStandardMaterial({ map, normalMap: tex.pnorm, normalScale: grain, roughnessMap: tex.prough, roughness: 1, metalness: 0, envMapIntensity: 0.28, fog: false });
+// cut edge of thick cotton stock: warm cream with soft pressed-fibre speckle
+const edgeMap = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); g.fillStyle = '#efe4cc'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) {
+    const v = Math.random() < 0.5 ? 'rgba(170,140,100,' : 'rgba(255,250,238,';
+    g.fillStyle = v + (0.08 + Math.random() * 0.14) + ')';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 1);
+  }
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 6); return t;
+})();
+const edge = new THREE.MeshStandardMaterial({ map: edgeMap, roughness: 0.9, envMapIntensity: 0.35, fog: false, side: THREE.DoubleSide });
+const paper = map => new THREE.MeshStandardMaterial({ map, normalMap: tex.pnorm, normalScale: grain, roughness: 1, metalness: 0, envMapIntensity: 0.28, fog: false });
 const foil = (map, mr) => new THREE.MeshStandardMaterial({ map, normalMap: tex.pnorm, normalScale: grain, roughness: 1, metalness: 1, roughnessMap: mr, metalnessMap: mr, envMapIntensity: 0.3, fog: false });
 
 const card = new THREE.Group();
 scene.add(card);
-let leftHinge, rightHinge, meshes = [];
+let leftHinge, rightHinge, leftSpine, rightSpine, meshes = [];
 
 function build() {
   for (const k of ['pnorm', 'prough']) { tex[k].wrapS = tex[k].wrapT = THREE.RepeatWrapping; }
@@ -269,7 +294,11 @@ function build() {
   left.position.set(-FW / 2, 0, -T / 2); right.position.set(FW / 2, 0, -T / 2);
   leftHinge = new THREE.Group(); leftHinge.position.set(-FW, 0, T / 2); leftHinge.add(left);
   rightHinge = new THREE.Group(); rightHinge.position.set(FW, 0, T / 2); rightHinge.add(right);
-  card.add(centre, leftHinge, rightHinge);
+  // rounded fold spine on the outer side of each crease, so the thick stock bends instead of showing a notch
+  const spineGeo = new THREE.CylinderGeometry(T, T, H, 20, 1, true, Math.PI / 2, Math.PI);
+  leftSpine = new THREE.Mesh(spineGeo, edge); leftSpine.position.copy(leftHinge.position);
+  rightSpine = new THREE.Mesh(spineGeo, edge); rightSpine.position.copy(rightHinge.position);
+  card.add(centre, leftHinge, rightHinge, leftSpine, rightSpine);
   meshes = [centre, left, right];
   meshes.forEach(m => { m.castShadow = true; });
   setPose(0);
@@ -284,6 +313,7 @@ function setPose(t) {
   const a = ease(clamp(t * 1.15)), b = ease(clamp(t * 1.15 - 0.15));
   leftHinge.rotation.y = Math.PI + (OPEN_ANGLE - Math.PI) * a;
   rightHinge.rotation.y = -Math.PI + (Math.PI - OPEN_ANGLE) * b;
+  leftSpine.rotation.y = leftHinge.rotation.y / 2; rightSpine.rotation.y = rightHinge.rotation.y / 2;
   // lift the closed card a touch toward you as it opens
   card.position.z = Math.sin(Math.PI * t) * 0.25;
 }
@@ -303,17 +333,24 @@ function reframe(open, instant) {
   controls.maxDistance = camTo * 1.3;
   dirFrom.copy(camera.position).sub(controls.target).normalize();
   dirTo.copy(instant ? dirFrom : FRONT);
+  // turn round the card on a sphere (not a straight blend, which flips through the middle when seen from the back)
+  sphFrom.setFromVector3(dirFrom); sphTo.setFromVector3(dirTo);
+  snap.on = false;
   camStart = instant ? -1e9 : performance.now();
+  return Math.abs(sphFrom.theta - sphTo.theta);
 }
+const sphFrom = new THREE.Spherical(), sphTo = new THREE.Spherical(), _sp = new THREE.Spherical();
 
 const btn = document.getElementById('toggle'), hint = document.getElementById('hint');
 function toggle() {
   target = target ? 0 : 1;
-  from = openT; animStart = performance.now();
-  btn.textContent = target ? 'Close card' : 'Open card';
+  btn.textContent = target ? 'Close Card' : 'Open Card';
+  btn.classList.remove('pulse'); void btn.offsetWidth; btn.classList.add('pulse');
   hint.textContent = target ? 'Drag to look closer. Tap to close.' : 'Tap the card to open it. Drag to turn it around.';
-  reframe(!!target);
-  if (target) setTimeout(burst, reduce ? 0 : 180);
+  // seen from the back or the side: turn the card to face you first, then open it
+  const turn = reframe(!!target), wait = reduce ? 0 : clamp((turn - 0.5) / 2.6) * 650;
+  from = openT; animStart = performance.now() + wait;
+  if (target) setTimeout(burst, reduce ? 0 : wait + 180);
 }
 btn.addEventListener('click', toggle);
 
@@ -495,8 +532,13 @@ function frame(now) {
     // ease the camera distance toward the framing for the current state
     const ck = clamp((now - camStart) / 1300), cd = camFrom + (camTo - camFrom) * ease(ck);
     if (ck < 1 || camStart < 0) {
-      const dir = camStart < 0 ? camera.position.clone().sub(controls.target).normalize()
-        : dirFrom.clone().lerp(dirTo, ease(ck)).normalize();
+      let dir;
+      if (camStart < 0) dir = camera.position.clone().sub(controls.target).normalize();
+      else {
+        const e = ease(ck);
+        _sp.set(1, sphFrom.phi + (sphTo.phi - sphFrom.phi) * e, sphFrom.theta + (sphTo.theta - sphFrom.theta) * e);
+        dir = new THREE.Vector3().setFromSpherical(_sp);
+      }
       camera.position.copy(controls.target).addScaledVector(dir, cd);
       if (camStart < 0) camStart = 0;
     }
