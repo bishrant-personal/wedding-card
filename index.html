@@ -50,9 +50,10 @@ const stage = document.getElementById('stage');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // card size in scene units (1 unit = 100 pt); the closed card is 5 x 7 in
-const W = 3.6, H = 5.04, T = 0.014, FW = W / 2;
+const W = 3.6, H = 5.04, T = 0.014, FW = W / 2, OPEN_ANGLE = 0.52;
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setClearColor(0x140607);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.NoToneMapping;
@@ -64,7 +65,7 @@ const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
 
-const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
 camera.position.set(0, 0.2, 14);
 
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -72,8 +73,10 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.enablePan = false;
 controls.rotateSpeed = 0.7;
+controls.minPolarAngle = Math.PI * 0.32;
+controls.maxPolarAngle = Math.PI * 0.64;
 controls.minDistance = 5;
-controls.maxDistance = 60;
+controls.maxDistance = 30;
 controls.target.set(0, 0, 0);
 
 // light: soft sky, warm key that casts the shadow, cool rim, and a glint light that follows you
@@ -97,7 +100,7 @@ scene.add(glint);
 const SHADOW_Y = -H / 2 - 1.35;
 
 // backdrop: one smooth glow that always sits behind the card from where you look, fading to deep maroon
-const dome = new THREE.Mesh(new THREE.SphereGeometry(80, 48, 24), new THREE.ShaderMaterial({
+const dome = new THREE.Mesh(new THREE.SphereGeometry(90, 64, 32), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false,
   uniforms: { uGlow: { value: new THREE.Vector3(0, 0, -1) } },
   vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -118,8 +121,8 @@ scene.add(dome);
 const contact = (() => {
   const s = 256, cv = document.createElement('canvas'); cv.width = cv.height = s;
   const g = cv.getContext('2d');
-  g.shadowColor = 'rgba(0,0,0,1)'; g.shadowBlur = 34; g.shadowOffsetX = 2000;
-  g.fillStyle = '#000'; g.fillRect(52 - 2000, 52, s - 104, s - 104);
+  g.shadowColor = 'rgba(0,0,0,1)'; g.shadowBlur = 58; g.shadowOffsetX = 2000;
+  g.fillStyle = '#000'; g.fillRect(70 - 2000, 70, s - 140, s - 140);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
     map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, opacity: 0.55 }));
   m.renderOrder = 1;
@@ -174,9 +177,9 @@ function field(n, place, sizeR, colours, opts) {
 const small = matchMedia('(max-width: 600px)').matches;
 // bokeh: lens discs with a soft body and a faint bright rim, in a shell all around so turning stays seamless
 const bokeh = field(small ? 48 : 80, () => {
-  const u = Math.random() * 2 - 1, th = Math.random() * 6.2832, r = 12 + Math.random() * 22, q = Math.sqrt(1 - u * u);
+  const u = Math.random() * 2 - 1, th = Math.random() * 6.2832, r = 42 + Math.random() * 30, q = Math.sqrt(1 - u * u);  // beyond the furthest zoom, so never in front of the card
   return [Math.cos(th) * q * r, u * r * 0.6 + 1, Math.sin(th) * q * r - 4];
-}, [10, 34], [[1, .7, .42], [1, .58, .44], [.95, .8, .55], [.85, .45, .42], [1, .86, .7]], {
+}, [26, 80], [[1, .7, .42], [1, .58, .44], [.95, .8, .55], [.85, .45, .42], [1, .86, .7]], {
   opacity: 0.32, twinkle: '0.35',
   motion: 'p.x += sin(t * 0.045 + s) * 1.4; p.y += sin(t * 0.07 + s * 2.0) * 0.8; p.z += cos(t * 0.04 + s) * 0.8;',
   shape: 'float body = smoothstep(1.0, 0.84, d); float rim = smoothstep(0.72, 0.9, d) * smoothstep(1.0, 0.9, d); float a = body * 0.55 + rim * 0.5;'
@@ -191,6 +194,7 @@ const motes = field(small ? 110 : 200, () => [(Math.random() - .5) * 13, (Math.r
 
 const _gd = new THREE.Vector3();
 function stepRoom(s) {
+  dome.position.copy(camera.position);
   const sc = renderer.getPixelRatio() * stage.clientHeight * 0.05;
   bokeh.material.uniforms.uTime.value = motes.material.uniforms.uTime.value = reduce ? 0 : s;
   bokeh.material.uniforms.uScale.value = motes.material.uniforms.uScale.value = sc;
@@ -234,9 +238,47 @@ function foilMap(maskTex) {
   return t;
 }
 
+// cotton paper: soft felt mottling plus fine fibres, turned into a normal map so light rakes across the grain
+const paperNormal = (() => {
+  const S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
+  // felt: random noise at several scales, each scaled up smoothly and laid over the last
+  for (const [n, a] of [[16, .5], [48, .35], [128, .28], [384, .22]]) {
+    const c = document.createElement('canvas'); c.width = c.height = n;
+    const x = c.getContext('2d'), d = x.createImageData(n, n);
+    for (let i = 0; i < n * n; i++) { const v = Math.random() * 255; d.data.set([v, v, v, 255], i * 4); }
+    x.putImageData(d, 0, 0);
+    g.globalAlpha = a; g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, S, S);
+  }
+  // fibres: short curved strands, some raised, some pressed in
+  g.globalAlpha = 1; g.lineCap = 'round';
+  for (let i = 0; i < 4200; i++) {
+    const x = Math.random() * S, y = Math.random() * S, a = Math.random() * 6.283, l = 6 + Math.random() * 26;
+    g.strokeStyle = Math.random() < .55 ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.09)';
+    g.lineWidth = .6 + Math.random() * 1.1;
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(x + Math.cos(a + .6) * l * .5, y + Math.sin(a + .6) * l * .5, x + Math.cos(a) * l, y + Math.sin(a) * l);
+    g.stroke();
+  }
+  // height -> normal (wraps at the edges so it tiles)
+  const h = g.getImageData(0, 0, S, S).data, out = g.createImageData(S, S), o = out.data, k = 2.2;
+  const H = (x, y) => h[(((y + S) % S) * S + ((x + S) % S)) * 4] / 255;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = (H(x + 1, y) - H(x - 1, y)) * k, dy = (H(x, y + 1) - H(x, y - 1)) * k;
+    const l = Math.hypot(dx, dy, 1), i = (y * S + x) * 4;
+    o[i] = (-dx / l * .5 + .5) * 255; o[i + 1] = (dy / l * .5 + .5) * 255; o[i + 2] = (1 / l * .5 + .5) * 255; o[i + 3] = 255;
+  }
+  g.putImageData(out, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+})();
+const grain = new THREE.Vector2(0.55, 0.55);
+
 const edge = new THREE.MeshStandardMaterial({ color: 0xeee3cd, roughness: 0.95, fog: false });
-const paper = map => new THREE.MeshStandardMaterial({ map, roughness: 0.88, metalness: 0, envMapIntensity: 0.28, fog: false });
-const foil = (map, mr) => new THREE.MeshStandardMaterial({ map, roughness: 1, metalness: 1, roughnessMap: mr, metalnessMap: mr, envMapIntensity: 0.3, fog: false });
+const paper = map => new THREE.MeshStandardMaterial({ map, normalMap: paperNormal, normalScale: grain, roughness: 0.9, metalness: 0, envMapIntensity: 0.28, fog: false });
+const foil = (map, mr) => new THREE.MeshStandardMaterial({ map, normalMap: paperNormal, normalScale: grain, roughness: 1, metalness: 1, roughnessMap: mr, metalnessMap: mr, envMapIntensity: 0.3, fog: false });
 
 const card = new THREE.Group();
 scene.add(card);
@@ -270,8 +312,8 @@ const clamp = v => Math.min(1, Math.max(0, v));
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 function setPose(t) {
   const a = ease(clamp(t * 1.15)), b = ease(clamp(t * 1.15 - 0.15));
-  leftHinge.rotation.y = Math.PI + (0.16 - Math.PI) * a;
-  rightHinge.rotation.y = -Math.PI + (Math.PI - 0.16) * b;
+  leftHinge.rotation.y = Math.PI + (OPEN_ANGLE - Math.PI) * a;
+  rightHinge.rotation.y = -Math.PI + (Math.PI - OPEN_ANGLE) * b;
   // lift the closed card a touch toward you as it opens
   card.position.z = Math.sin(Math.PI * t) * 0.25;
 }
@@ -279,7 +321,7 @@ function setPose(t) {
 // frame the card for the current state, keeping the current viewing direction
 let camFrom = 14, camTo = 14, camStart = 0;
 function fitDist(open) {
-  const v = THREE.MathUtils.degToRad(camera.fov / 2), w = open ? W * 2 - 0.1 : W;
+  const v = THREE.MathUtils.degToRad(camera.fov / 2), w = open ? W + 2 * FW * Math.cos(OPEN_ANGLE) + 0.2 : W;
   const dh = (H / 2) / Math.tan(v), dw = (w / 2) / (Math.tan(v) * camera.aspect);
   return Math.max(dh, dw) * (camera.aspect < 0.8 ? (open ? 1.04 : 1.14) : 1.32);
 }
@@ -287,6 +329,8 @@ const dirFrom = new THREE.Vector3(), dirTo = new THREE.Vector3(), FRONT = new TH
 function reframe(open, instant) {
   camFrom = camera.position.distanceTo(controls.target);
   camTo = fitDist(open);
+  controls.minDistance = camTo * 0.55;
+  controls.maxDistance = camTo * 1.3;
   dirFrom.copy(camera.position).sub(controls.target).normalize();
   dirTo.copy(instant ? dirFrom : FRONT);
   camStart = instant ? -1e9 : performance.now();
@@ -454,8 +498,8 @@ function frame(now) {
     // the shadow follows the card's silhouette from where you look: narrow when it is edge-on
     _cn.set(0, 0, 1).applyQuaternion(card.quaternion);
     const face = Math.max(0.12, Math.abs(_cn.dot(_toCam)));
-    contact.scale.set(span * face * (1.62 + lift * 0.4) + 0.6, H * (1.5 + lift * 0.4), 1);
-    contact.material.opacity = (0.85 - lift * 1.2) * (0.5 + face * 0.5);
+    contact.scale.set(span * face * (2.0 + lift * 0.4) + 0.7, H * (1.85 + lift * 0.4), 1);
+    contact.material.opacity = (0.5 - lift * 0.8) * (0.5 + face * 0.5);
     // ease the camera distance toward the framing for the current state
     const ck = clamp((now - camStart) / 1300), cd = camFrom + (camTo - camFrom) * ease(ck);
     if (ck < 1 || camStart < 0) {
