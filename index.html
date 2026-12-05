@@ -50,7 +50,7 @@ const stage = document.getElementById('stage');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // card size in scene units (1 unit = 100 pt); the closed card is 5 x 7 in
-const W = 3.6, H = 5.04, T = 0.014, FW = W / 2, OPEN_ANGLE = 0.52;
+const W = 3.6, H = 5.04, T = 0.022, FW = W / 2, OPEN_ANGLE = 0.52;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setClearColor(0x140607);
@@ -89,6 +89,10 @@ key.shadow.blurSamples = 25;
 key.shadow.bias = -0.0005;
 Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 4, far: 26 });
 scene.add(key);
+// warm light behind, so the back cover reads as paper, not grey
+const back = new THREE.DirectionalLight(0xfff0dc, 0.42);
+back.position.set(-2.5, 5, -7);
+scene.add(back);
 const rim = new THREE.DirectionalLight(0xc9d6ff, 0.14);
 rim.position.set(-6, 2, -5);
 scene.add(rim);
@@ -238,53 +242,19 @@ function foilMap(maskTex) {
   return t;
 }
 
-// cotton paper: soft felt mottling plus fine fibres, turned into a normal map so light rakes across the grain
-const paperNormal = (() => {
-  const S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
-  // felt: random noise at several scales, each scaled up smoothly and laid over the last
-  for (const [n, a] of [[16, .5], [48, .35], [128, .28], [384, .22]]) {
-    const c = document.createElement('canvas'); c.width = c.height = n;
-    const x = c.getContext('2d'), d = x.createImageData(n, n);
-    for (let i = 0; i < n * n; i++) { const v = Math.random() * 255; d.data.set([v, v, v, 255], i * 4); }
-    x.putImageData(d, 0, 0);
-    g.globalAlpha = a; g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, S, S);
-  }
-  // fibres: short curved strands, some raised, some pressed in
-  g.globalAlpha = 1; g.lineCap = 'round';
-  for (let i = 0; i < 4200; i++) {
-    const x = Math.random() * S, y = Math.random() * S, a = Math.random() * 6.283, l = 6 + Math.random() * 26;
-    g.strokeStyle = Math.random() < .55 ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.09)';
-    g.lineWidth = .6 + Math.random() * 1.1;
-    g.beginPath(); g.moveTo(x, y);
-    g.quadraticCurveTo(x + Math.cos(a + .6) * l * .5, y + Math.sin(a + .6) * l * .5, x + Math.cos(a) * l, y + Math.sin(a) * l);
-    g.stroke();
-  }
-  // height -> normal (wraps at the edges so it tiles)
-  const h = g.getImageData(0, 0, S, S).data, out = g.createImageData(S, S), o = out.data, k = 2.2;
-  const H = (x, y) => h[(((y + S) % S) * S + ((x + S) % S)) * 4] / 255;
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const dx = (H(x + 1, y) - H(x - 1, y)) * k, dy = (H(x, y + 1) - H(x, y - 1)) * k;
-    const l = Math.hypot(dx, dy, 1), i = (y * S + x) * 4;
-    o[i] = (-dx / l * .5 + .5) * 255; o[i + 1] = (dy / l * .5 + .5) * 255; o[i + 2] = (1 / l * .5 + .5) * 255; o[i + 3] = 255;
-  }
-  g.putImageData(out, 0, 0);
-  const t = new THREE.CanvasTexture(cv);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-})();
-const grain = new THREE.Vector2(0.55, 0.55);
+// real paper: ambientCG Paper001 (CC0) cold-press scan, 2K normal + roughness, loaded with the faces
+const grain = new THREE.Vector2(0.9, 0.9);
 
-const edge = new THREE.MeshStandardMaterial({ color: 0xeee3cd, roughness: 0.95, fog: false });
-const paper = map => new THREE.MeshStandardMaterial({ map, normalMap: paperNormal, normalScale: grain, roughness: 0.9, metalness: 0, envMapIntensity: 0.28, fog: false });
-const foil = (map, mr) => new THREE.MeshStandardMaterial({ map, normalMap: paperNormal, normalScale: grain, roughness: 1, metalness: 1, roughnessMap: mr, metalnessMap: mr, envMapIntensity: 0.3, fog: false });
+const edge = new THREE.MeshStandardMaterial({ color: 0xe2d4b8, roughness: 0.95, fog: false });
+const paper = map => new THREE.MeshStandardMaterial({ map, normalMap: tex.pnorm, normalScale: grain, roughnessMap: tex.prough, roughness: 1, metalness: 0, envMapIntensity: 0.28, fog: false });
+const foil = (map, mr) => new THREE.MeshStandardMaterial({ map, normalMap: tex.pnorm, normalScale: grain, roughness: 1, metalness: 1, roughnessMap: mr, metalnessMap: mr, envMapIntensity: 0.3, fog: false });
 
 const card = new THREE.Group();
 scene.add(card);
 let leftHinge, rightHinge, meshes = [];
 
 function build() {
+  for (const k of ['pnorm', 'prough']) { tex[k].wrapS = tex[k].wrapT = THREE.RepeatWrapping; }
   const fr = foilMap(tex.mask);
   // box faces: +x, -x, +y, -y, +z (inside), -z (outside)
   const box = w => new THREE.BoxGeometry(w, H, T);
@@ -346,6 +316,25 @@ function toggle() {
   if (target) setTimeout(burst, reduce ? 0 : 180);
 }
 btn.addEventListener('click', toggle);
+
+// let go near edge-on and the view eases round to the nearest face
+const sph = new THREE.Spherical(), snap = { on: false, t0: 0, from: 0, to: 0 };
+controls.addEventListener('start', () => { snap.on = false; });
+controls.addEventListener('end', () => {
+  sph.setFromVector3(camera.position.clone().sub(controls.target));
+  const az = sph.theta;
+  if (Math.abs(Math.sin(az)) < 0.62) return;                 // already facing front or back enough
+  const to = Math.cos(az) >= 0 ? 0 : (az > 0 ? Math.PI : -Math.PI);
+  Object.assign(snap, { on: true, t0: performance.now() + 250, from: az, to });
+});
+function stepSnap(now) {
+  if (!snap.on || now < snap.t0) return;
+  const k = clamp((now - snap.t0) / 900);
+  sph.setFromVector3(camera.position.clone().sub(controls.target));
+  sph.theta = snap.from + (snap.to - snap.from) * ease(k);
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  if (k >= 1) snap.on = false;
+}
 
 // tap on the card opens it; a drag only turns it
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
@@ -481,6 +470,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastNow) / 1000); lastNow = now;
   stepGlitter(dt, now / 1000);
   stepRoom(now / 1000);
+  stepSnap(now);
   if (meshes.length) {
     if (openT !== target) {
       const k = clamp((now - animStart) / DUR);
@@ -498,8 +488,10 @@ function frame(now) {
     // the shadow follows the card's silhouette from where you look: narrow when it is edge-on
     _cn.set(0, 0, 1).applyQuaternion(card.quaternion);
     const face = Math.max(0.12, Math.abs(_cn.dot(_toCam)));
-    contact.scale.set(span * face * (2.0 + lift * 0.4) + 0.7, H * (1.85 + lift * 0.4), 1);
-    contact.material.opacity = (0.5 - lift * 0.8) * (0.5 + face * 0.5);
+    contact.scale.set(span * face * (2.0 + lift * 0.4) + 0.25, H * (1.85 + lift * 0.4), 1);
+    // fade out as the card turns edge-on, so no dark bar is left behind it
+    const faceFade = clamp((face - 0.22) / 0.38);
+    contact.material.opacity = (0.5 - lift * 0.8) * faceFade * faceFade * (3 - 2 * faceFade);
     // ease the camera distance toward the framing for the current state
     const ck = clamp((now - camStart) / 1300), cd = camFrom + (camTo - camFrom) * ease(ck);
     if (ck < 1 || camStart < 0) {
@@ -523,8 +515,9 @@ function frame(now) {
 }
 
 Promise.all([
-  load('front', 'front.jpg', true), load('inside', 'inside.jpg', true),
-  load('outside', 'outside.jpg', true), load('mask', 'gold-mask.png', false)
+  load('front', 'front-paper.jpg', true), load('inside', 'inside-paper.jpg', true),
+  load('outside', 'outside-paper.jpg', true), load('mask', 'gold-mask.png', false),
+  load('pnorm', 'paper-normal.jpg', false), load('prough', 'paper-rough.jpg', false)
 ]).then(() => {
   build();
   resize();
