@@ -225,7 +225,7 @@ const loader = new THREE.TextureLoader(manager);
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const tex = {};
 // bumped on every deploy so browsers never mix an old image with a new page
-const V = 'v20261206125046';
+const V = 'v20261206132452';
 const load = (name, file, srgb) => new Promise(res => loader.load(file + '?' + V, t => {
   if (srgb) t.encoding = THREE.sRGBEncoding;
   t.anisotropy = maxAniso;
