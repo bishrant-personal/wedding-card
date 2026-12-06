@@ -225,7 +225,7 @@ const loader = new THREE.TextureLoader(manager);
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const tex = {};
 // bumped on every deploy so browsers never mix an old image with a new page
-const V = 'v20261206132452';
+const V = 'v20261206133301';
 const load = (name, file, srgb) => new Promise(res => loader.load(file + '?' + V, t => {
   if (srgb) t.encoding = THREE.sRGBEncoding;
   t.anisotropy = maxAniso;
@@ -246,8 +246,8 @@ function part(t, x0, x1) {
 const ANIMS = [
   { name: 'ribbon', face: 'front',  size: [1440, 2016], rect: [450, 1060, 520, 540], period: 3.4 },
   { name: 'couple', face: 'inside', size: [2880, 2016], rect: [1160, 368, 580, 520], period: 5.2 },
-  { name: 'window', face: 'inside', size: [2880, 2016], rect: [120, 520, 490, 440],  period: 4.4 },
-  { name: 'stupa',  face: 'inside', size: [2880, 2016], rect: [2250, 500, 610, 500], period: 2.8 },
+  { name: 'window', face: 'inside', size: [2880, 2016], rect: [120, 478, 490, 440],  period: 4.4 },
+  { name: 'stupa',  face: 'inside', size: [2880, 2016], rect: [2250, 465, 610, 500], period: 2.8 },
   { name: 'corner_tl', face: 'front', size: [1440, 2016], rect: [30, 40, 320, 320],     period: 6.0 },
   { name: 'corner_tr', face: 'front', size: [1440, 2016], rect: [1090, 40, 320, 320],   period: 6.6 },
   { name: 'corner_bl', face: 'front', size: [1440, 2016], rect: [30, 1656, 320, 320],   period: 7.0 },
