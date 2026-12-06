@@ -225,7 +225,7 @@ const loader = new THREE.TextureLoader(manager);
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const tex = {};
 // bumped on every deploy so browsers never mix an old image with a new page
-const V = 'v20261206124606';
+const V = 'v20261206125046';
 const load = (name, file, srgb) => new Promise(res => loader.load(file + '?' + V, t => {
   if (srgb) t.encoding = THREE.sRGBEncoding;
   t.anisotropy = maxAniso;
@@ -261,7 +261,7 @@ ANIMS.forEach(a => {
   a.u = { atlas: { value: blank }, on: { value: 0 }, rect: { value: new THREE.Vector4(x / fw, y / fh, w / fw, h / fh) },
     edge: { value: new THREE.Vector2(14 / w, 14 / h) }, rate: { value: 16 / a.period } };
 });
-// gold four-point sparkles and tiny dots twinkling at random around the couple (inside face only),
+// small gold four-point sparkles twinkling at random on the bare paper around the couple (inside face only),
 // drawn in the shader so there are no extra textures; positions re-roll every cycle
 const SPARKLE_DECL = `
 uniform float uSparkOn;
@@ -271,28 +271,25 @@ const SPARKLE_CODE = `
     vec2 px = vec2(vUv.x * 2880.0, (1.0 - vUv.y) * 2016.0);
     if (px.x > 960.0 && px.x < 1920.0 && px.y > 270.0 && px.y < 960.0) {
       vec3 gold = vec3(0.70, 0.50, 0.23);
-      for (int k = 0; k < 10; k++) {
+      vec3 paperRef = texture2D(map, vec2(1060.0 / 2880.0, 1.0 - 640.0 / 2016.0)).rgb;   // bare paper beside the couple
+      float here = 1.0 - smoothstep(0.035, 0.08, length(sampledDiffuseColor.rgb - paperRef));  // 0 on the painting
+      for (int k = 0; k < 9; k++) {
         float fk = float(k), life = 2.4 + sHash(vec2(fk, 3.1)) * 1.6;
         float t = uAnimTime / life + sHash(vec2(fk, 9.7)), cyc = floor(t), ph = fract(t);
         float h1 = sHash(vec2(fk, cyc)), h2 = sHash(vec2(cyc, fk + 17.0)), h3 = sHash(vec2(fk * 3.0 + cyc, 5.0));
         float ang = h1 * 6.2832;
         if (sin(ang) > 0.45) ang = -ang;
-        float rr = mix(0.80, 1.0, h2);
-        vec2 pos = vec2(1440.0, 620.0) + vec2(cos(ang) * 390.0, sin(ang) * 300.0) * rr;
+        vec2 pos = vec2(1440.0, 620.0) + vec2(cos(ang) * 420.0, sin(ang) * 330.0) * mix(0.82, 1.0, h2);
+        // skip a sparkle whose centre would land on the illustration
+        vec3 under = texture2D(map, vec2(pos.x / 2880.0, 1.0 - pos.y / 2016.0)).rgb;
+        if (length(under - paperRef) > 0.05) continue;
         float a = sin(ph * 3.14159); a *= a;
-        if (mod(fk, 3.0) == 2.0) {
-          vec3 dc = h3 < 0.35 ? vec3(0.53, 0.29, 0.06) : (h3 < 0.65 ? vec3(0.18, 0.25, 0.40) : vec3(0.70, 0.13, 0.09));
-          float m = 1.0 - smoothstep(6.0, 8.5, length(px - pos));
-          sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, dc, m * a * uSparkOn);
-        } else {
-          float size = mix(26.0, 54.0, h3) * (0.55 + 0.45 * a);
-          vec2 d = (px - pos) / size; d.x *= 1.15;
-          vec2 q = abs(d);
-          float star = sqrt(q.x) + sqrt(q.y);
-          float m = 1.0 - smoothstep(0.82, 1.0, star);
-          float glow = exp(-dot(d, d) * 5.0) * 0.25;
-          sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, gold, clamp(m + glow, 0.0, 1.0) * a * uSparkOn);
-        }
+        float size = mix(16.0, 32.0, h3) * (0.55 + 0.45 * a);
+        vec2 d = (px - pos) / size; d.x *= 1.15;
+        vec2 q = abs(d);
+        float m = 1.0 - smoothstep(0.82, 1.0, sqrt(q.x) + sqrt(q.y));
+        float glow = exp(-dot(d, d) * 5.0) * 0.2;
+        sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, gold, clamp(m + glow, 0.0, 1.0) * a * here * uSparkOn);
       }
     }
   }`;
